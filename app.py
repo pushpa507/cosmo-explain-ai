@@ -1,10 +1,5 @@
-import os
 import streamlit as st
 from groq import Groq
-from dotenv import load_dotenv
-
-# Load environment variables from a .env file if present
-load_dotenv()
 
 # Page configuration
 st.set_page_config(
@@ -16,43 +11,45 @@ st.set_page_config(
 st.title("🪐 CosmoExplain AI")
 st.caption("Simple, beginner-friendly explanations powered by Groq.")
 
-# Sidebar for API key and explanation style
+# Read private API key from Streamlit Secrets
+try:
+    api_key = st.secrets["GROQ_API_KEY"]
+except Exception:
+    st.error("The app owner has not configured the API key yet.")
+    st.stop()
+
+# Sidebar settings
 with st.sidebar:
     st.header("Settings")
-    api_key = st.text_input(
-        "Groq API Key",
-        value=os.getenv("GROQ_API_KEY", ""),
-        type="password",
-        help="Get a free API key at console.groq.com/keys"
-    )
-    
+
     model_choice = st.selectbox(
-        "Free Tier Model",
+        "AI Model",
         options=[
             "openai/gpt-oss-20b",
             "openai/gpt-oss-120b",
             "qwen/qwen3.8-27b"
         ],
-        index=0,
-        help="Active models supported on Groq's free plan."
+        index=0
     )
 
     level = st.radio(
         "Explanation Level",
-        options=["Like I'm 10", "High School / Beginner", "Technical Overview"],
+        options=[
+            "Like I'm 10",
+            "High School / Beginner",
+            "Technical Overview"
+        ],
         index=1
     )
 
 # Main input area
 topic = st.text_input(
     "What do you want explained?",
-    placeholder="e.g., Black holes, Recursion in programming, How Wi-Fi works..."
+    placeholder="e.g., Black holes, galaxies, stars..."
 )
 
 if st.button("Explain", type="primary"):
-    if not api_key:
-        st.error("Please enter your Groq API key in the sidebar (or set GROQ_API_KEY in .env).")
-    elif not topic.strip():
+    if not topic.strip():
         st.warning("Please enter a topic or question first.")
     else:
         try:
@@ -61,8 +58,9 @@ if st.button("Explain", type="primary"):
             system_prompt = (
                 f"You are CosmoExplain AI, a clear and engaging teacher. "
                 f"Explain the user's topic at a '{level}' level. "
-                f"Use a relatable real-world analogy, break complex ideas into short bullet points, "
-                f"and keep the explanation concise and easy to understand."
+                f"Use a relatable real-world analogy, break complex ideas "
+                f"into short bullet points, and keep the explanation "
+                f"concise and easy to understand."
             )
 
             with st.spinner("Generating explanation..."):
@@ -86,5 +84,5 @@ if st.button("Explain", type="primary"):
                 st.subheader(f"Explanation: {topic}")
                 st.write_stream(stream_generator())
 
-        except Exception as e:
-            st.error(f"Error communicating with Groq API: {e}")
+        except Exception:
+            st.error("Something went wrong while generating your explanation. Please try again.")
