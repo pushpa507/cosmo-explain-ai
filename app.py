@@ -1,4 +1,7 @@
+import json
 import os
+import re
+import requests
 import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
@@ -11,82 +14,144 @@ st.set_page_config(
     layout="centered",
 )
 
-# Self-contained visual header with smooth CSS keyframe animation (no global Streamlit overrides)
+# ---------------------------------------------------------------------------
+# 1. Responsive Animated Hero Header (Scoped CSS inside st.html - zero DOM bugs)
+# ---------------------------------------------------------------------------
 st.html(
     """
     <style>
+      @keyframes cosmo-orbit {
+        0% { transform: rotate(0deg) translateX(22px) rotate(0deg); }
+        100% { transform: rotate(360deg) translateX(22px) rotate(-360deg); }
+      }
       @keyframes cosmo-float {
-        0%, 100% { transform: translateY(0px) rotate(0deg); }
-        50% { transform: translateY(-5px) rotate(6deg); }
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-5px); }
       }
-      @keyframes cosmo-pulse {
-        0%, 100% { opacity: 0.55; transform: scale(1); }
-        50% { opacity: 1; transform: scale(1.08); }
+      @keyframes cosmo-glow {
+        0%, 100% { opacity: 0.45; transform: scale(0.95); }
+        50% { opacity: 0.95; transform: scale(1.08); }
       }
-      .cosmo-hero {
+      @keyframes cosmo-shimmer {
+        0% { background-position: 0% 50%; }
+        50% { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+      }
+      .cosmo-banner {
         display: flex;
         align-items: center;
-        gap: 16px;
-        padding: 18px 20px;
-        border-radius: 16px;
-        border: 1px solid rgba(128, 128, 128, 0.25);
-        background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(14, 165, 233, 0.08));
-        margin-bottom: 12px;
+        gap: 18px;
+        padding: 20px 22px;
+        border-radius: 18px;
+        border: 1px solid rgba(129, 140, 248, 0.32);
+        background: linear-gradient(125deg, rgba(79, 70, 229, 0.16), rgba(14, 165, 233, 0.12), rgba(168, 85, 247, 0.14));
+        background-size: 200% 200%;
+        animation: cosmo-shimmer 8s ease infinite;
+        margin-bottom: 10px;
       }
-      .cosmo-orb-wrap {
+      .cosmo-planet-box {
         position: relative;
-        width: 56px;
-        height: 56px;
+        width: 64px;
+        height: 64px;
         flex-shrink: 0;
         display: grid;
         place-items: center;
       }
-      .cosmo-glow {
+      .cosmo-halo {
         position: absolute;
-        inset: 2px;
+        inset: 4px;
         border-radius: 999px;
-        background: radial-gradient(circle, rgba(56, 189, 248, 0.45), transparent 70%);
-        animation: cosmo-pulse 2.8s ease-in-out infinite;
+        background: radial-gradient(circle, rgba(56, 189, 248, 0.55), transparent 70%);
+        animation: cosmo-glow 3s ease-in-out infinite;
       }
-      .cosmo-icon {
+      .cosmo-planet {
         position: relative;
-        animation: cosmo-float 3.6s ease-in-out infinite;
+        animation: cosmo-float 3.4s ease-in-out infinite;
       }
-      .cosmo-title {
+      .cosmo-moon {
+        position: absolute;
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        background: #FBBF24;
+        box-shadow: 0 0 8px #FBBF24;
+        animation: cosmo-orbit 4.5s linear infinite;
+      }
+      .cosmo-heading {
         margin: 0;
-        font-size: 1.65rem;
-        font-weight: 700;
+        font-size: clamp(1.35rem, 3.2vw, 1.75rem);
+        font-weight: 800;
+        letter-spacing: -0.02em;
         line-height: 1.2;
       }
-      .cosmo-sub {
-        margin: 4px 0 0 0;
-        font-size: 0.92rem;
-        opacity: 0.82;
+      .cosmo-tagline {
+        margin: 5px 0 0 0;
+        font-size: clamp(0.86rem, 2.1vw, 0.96rem);
+        opacity: 0.86;
+        line-height: 1.4;
+      }
+      .cosmo-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .cosmo-badge {
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 999px;
+        border: 1px solid rgba(129, 140, 248, 0.35);
+        background: rgba(99, 102, 241, 0.12);
+      }
+      @media (max-width: 520px) {
+        .cosmo-banner {
+          flex-direction: column;
+          text-align: center;
+          padding: 16px;
+          gap: 12px;
+        }
+        .cosmo-badges {
+          justify-content: center;
+        }
       }
     </style>
 
-    <div class="cosmo-hero">
-      <div class="cosmo-orb-wrap">
-        <div class="cosmo-glow"></div>
-        <div class="cosmo-icon">
-          <svg width="44" height="44" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-            <circle cx="24" cy="24" r="11" fill="#38BDF8" />
-            <ellipse cx="24" cy="24" rx="21" ry="7" transform="rotate(-22 24 24)" stroke="#818CF8" stroke-width="2.5" />
-            <circle cx="40" cy="15" r="3" fill="#FBBF24" />
+    <div class="cosmo-banner">
+      <div class="cosmo-planet-box">
+        <div class="cosmo-halo"></div>
+        <div class="cosmo-planet">
+          <svg width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="planetGrad" x1="10" y1="10" x2="38" y2="38" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8" />
+                <stop offset="100%" stop-color="#6366F1" />
+              </linearGradient>
+            </defs>
+            <circle cx="24" cy="24" r="12" fill="url(#planetGrad)" />
+            <ellipse cx="24" cy="24" rx="22" ry="7" transform="rotate(-22 24 24)" stroke="#A78BFA" stroke-width="2.4" />
           </svg>
         </div>
+        <div class="cosmo-moon"></div>
       </div>
       <div>
-        <h1 class="cosmo-title">CosmoExplain AI</h1>
-        <p class="cosmo-sub">Visual, step-by-step explanations powered by Groq's free tier.</p>
+        <h1 class="cosmo-heading">CosmoExplain AI</h1>
+        <p class="cosmo-tagline">Turn any complex concept into clear text, live animated diagrams, and visual cards.</p>
+        <div class="cosmo-badges">
+          <span class="cosmo-badge">⚡ Groq Free Tier</span>
+          <span class="cosmo-badge">🎞️ Animated Diagrams</span>
+          <span class="cosmo-badge">🖼️ Visual Reference</span>
+        </div>
       </div>
     </div>
     """
 )
 
 
+# ---------------------------------------------------------------------------
+# 2. Helper Functions (API Key, Wikipedia Reference Image, Safe SVG Sanitizer)
+# ---------------------------------------------------------------------------
 def get_api_key() -> str:
-    """Safely check Streamlit secrets, environment variables, or sidebar input."""
     try:
         if "GROQ_API_KEY" in st.secrets and st.secrets["GROQ_API_KEY"]:
             return str(st.secrets["GROQ_API_KEY"]).strip()
@@ -95,123 +160,29 @@ def get_api_key() -> str:
     return os.getenv("GROQ_API_KEY", "").strip()
 
 
-default_key = get_api_key()
-
-with st.sidebar:
-    st.header("Configuration")
-    api_key = st.text_input(
-        "Groq API Key",
-        value=default_key,
-        type="password",
-        placeholder="gsk_...",
-        help="Get a free API key at console.groq.com/keys",
-    )
-
-    model_choice = st.selectbox(
-        "Model",
-        options=[
-            "openai/gpt-oss-20b",
-            "openai/gpt-oss-120b",
-            "qwen/qwen3.8-27b",
-        ],
-        index=0,
-        help="Supported Groq models; free-tier rate limits apply per model.",
-    )
-
-    level = st.radio(
-        "Explanation Depth",
-        options=["Like I'm 10", "Beginner / Student", "Technical Overview"],
-        index=1,
-    )
-
-    with st.expander("Free Tier Notes"):
-        st.caption(
-            "Groq's free plan uses per-model rate limits (RPM, RPD, TPM, TPD). "
-            "Switch models above if you ever hit a temporary rate limit."
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_visual_reference(query: str) -> dict | None:
+    """Fetch a free educational thumbnail + summary from Wikipedia API (no key needed)."""
+    headers = {"User-Agent": "CosmoExplainAI/1.0 (educational-streamlit-app)"}
+    try:
+        search_resp = requests.get(
+            "https://en.wikipedia.org/w/api.php",
+            params={
+                "action": "query",
+                "list": "search",
+                "srsearch": query,
+                "srlimit": 3,
+                "format": "json",
+            },
+            headers=headers,
+            timeout=5,
         )
-
-# Quick sample chips using native Streamlit widget
-sample_topic = st.pills(
-    "Try a quick topic",
-    options=[
-        "How DNS works",
-        "Big O notation",
-        "Black holes",
-        "Recursion vs loops",
-    ],
-    selection_mode="single",
-)
-
-if "topic_input" not in st.session_state:
-    st.session_state.topic_input = ""
-
-if sample_topic and sample_topic != st.session_state.topic_input:
-    st.session_state.topic_input = sample_topic
-
-topic = st.text_input(
-    "Enter a concept or question",
-    key="topic_input",
-    placeholder="e.g., How HTTPS keeps data safe, Binary search trees...",
-)
-
-col_btn, col_clear = st.columns([3, 1])
-with col_btn:
-    explain_clicked = st.button("Generate Explanation", type="primary", width="stretch")
-with col_clear:
-    if st.button("Clear", width="stretch"):
-        st.session_state.topic_input = ""
-        st.rerun()
-
-if explain_clicked:
-    clean_key = (api_key or "").strip()
-    clean_topic = (topic or "").strip()
-
-    if not clean_key:
-        st.error("Please add your Groq API key in the sidebar or in Streamlit Secrets.")
-    elif not clean_topic:
-        st.warning("Please type or select a topic first.")
-    else:
-        system_prompt = (
-            "You are CosmoExplain AI, a clear, encouraging tutor. "
-            f"Explain the topic at a '{level}' level. "
-            "Structure the response cleanly with:\n"
-            "1. A short plain-English summary\n"
-            "2. A relatable real-world analogy\n"
-            "3. Key takeaways as crisp bullet points\n"
-            "4. A tiny concrete example or mental model\n"
-            "Keep formatting clean and easy to scan."
-        )
-
-        with st.container(border=True):
-            st.markdown(f"### {clean_topic}")
-            st.caption(f"Depth: **{level}** · Model: `{model_choice}`")
-            st.divider()
-
-            try:
-                client = Groq(api_key=clean_key)
-
-                with st.status("Orbiting Groq LPUs for your explanation...", expanded=False) as status:
-                    stream = client.chat.completions.create(
-                        model=model_choice,
-                        messages=[
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": f"Explain: {clean_topic}"},
-                        ],
-                        temperature=0.6,
-                        max_tokens=1024,
-                        stream=True,
-                    )
-                    status.update(label="Streaming response...", state="running")
-
-                    def token_stream():
-                        for chunk in stream:
-                            if chunk.choices and chunk.choices[0].delta:
-                                delta = chunk.choices[0].delta.content
-                                if delta:
-                                    yield delta
-
-                    st.write_stream(token_stream())
-                    status.update(label="Explanation ready", state="complete", expanded=False)
-
-            except Exception as exc:
-                st.error(f"Groq API error: {exc}")
+        results = search_resp.json().get("query", {}).get("search", [])
+        for item in results:
+            title = item.get("title", "")
+            summary_resp = requests.get(
+                f"https://en.wikipedia.org/api/rest_v1/page/summary/{requests.utils.quote(title)}",
+                headers=headers,
+                timeout=5,
+            )
+            if summary_resp.status_code
